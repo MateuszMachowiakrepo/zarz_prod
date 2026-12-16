@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+/* Kolory z grafiki promocyjnej projektu. */
+@theme {
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+
+  --color-paper: #f5f1e8;
+  --color-ink: #1c2230;
+  --color-muted: #5b6270;
+  --color-line: #e2dccf;
+  --color-track: #eeeae1;
+
+  --color-brand: #2f9e5a;
+  --color-brand-dark: #1f7a43;
+  --color-brand-soft: #ddefe3;
+  --color-hint: #fdf3e1;
+  --color-danger: #b5302a;
+  --color-danger-soft: #fbe9e7;
+
+  --color-status-ok: #2f9e5a;
+  --color-status-warning: #e3a12f;
+  --color-status-exceeded: #d9473f;
+  --color-status-unplanned: #8a909c;
+}
+
+@layer base {
+  body {
+    @apply bg-paper text-ink antialiased;
+  }
+  button:not(:disabled),
+  [role="button"],
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand-dark);
+    outline-offset: 2px;
+  }
+  dialog {
+    margin: auto;
+  }
+}
+
+@utility card {
+  @apply rounded-2xl bg-white p-5 shadow-sm;
+}
+@utility btn {
+  @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 font-semibold transition disabled:opacity-60;
+}
+@utility btn-primary {
+  @apply btn bg-brand-dark text-white hover:bg-ink;
+}
+@utility btn-secondary {
+  @apply btn border border-line bg-white hover:border-muted;
+}
+@utility field {
+  @apply min-h-11 w-full rounded-xl border border-line bg-white px-3 text-base aria-invalid:border-danger;
+}

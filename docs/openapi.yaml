@@ -1,0 +1,464 @@
+openapi: 3.0.3
+info:
+  title: Budżet studencki API
+  version: 0.1.0
+  description: |
+    Logowanie ustawia ciasteczko `access_token_cookie` (JWT, httpOnly) i `csrf_access_token`.
+    Żądania POST, PUT, PATCH i DELETE wymagają nagłówka `X-CSRF-TOKEN` z wartością drugiego
+    ciasteczka. Kwoty są w złotych, daty w formacie RRRR-MM-DD, miesiące RRRR-MM.
+servers:
+  - url: /api
+security:
+  - cookieAuth: []
+tags:
+  - { name: auth }
+  - { name: budget }
+  - { name: expenses }
+  - { name: analytics }
+  - { name: tips }
+  - { name: chatbot }
+
+paths:
+  /health:
+    get:
+      summary: Stan API i połączenia z bazą
+      security: []
+      responses:
+        "200": { description: Działa }
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Rejestracja (zakłada domyślne kategorie i loguje)
+      security: []
+      requestBody: { $ref: "#/components/requestBodies/Register" }
+      responses:
+        "201": { $ref: "#/components/responses/User" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Logowanie
+      security: []
+      requestBody: { $ref: "#/components/requestBodies/Login" }
+      responses:
+        "200": { $ref: "#/components/responses/User" }
+        "401": { $ref: "#/components/responses/Error" }
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: Usuwa ciasteczka logowania
+      security: []
+      responses:
+        "200": { description: Wylogowano }
+  /auth/me:
+    get:
+      tags: [auth]
+      summary: Zalogowany użytkownik
+      responses:
+        "200": { $ref: "#/components/responses/User" }
+        "401": { $ref: "#/components/responses/Error" }
+  /categories:
+    get:
+      tags: [budget]
+      summary: Kategorie użytkownika
+      responses:
+        "200":
+          description: Lista
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Category" } }
+    post:
+      tags: [budget]
+      summary: Nowa kategoria
+      requestBody: { $ref: "#/components/requestBodies/Category" }
+      responses:
+        "201": { $ref: "#/components/responses/Category" }
+        "409": { $ref: "#/components/responses/Error" }
+  /categories/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    patch:
+      tags: [budget]
+      summary: Zmiana nazwy
+      requestBody: { $ref: "#/components/requestBodies/Category" }
+      responses:
+        "200": { $ref: "#/components/responses/Category" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [budget]
+      summary: Usunięcie (409, gdy kategoria ma wydatki lub jest w budżecie)
+      responses:
+        "204": { description: Usunięto }
+        "409": { $ref: "#/components/responses/Error" }
+  /budgets:
+    get:
+      tags: [budget]
+      summary: Wszystkie budżety, od najnowszego
+      responses:
+        "200":
+          description: Lista
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Budget" } }
+  /budgets/{month}:
+    parameters:
+      - name: month
+        in: path
+        required: true
+        schema: { type: string, example: 2026-12 }
+    get:
+      tags: [budget]
+      summary: Budżet miesiąca
+      responses:
+        "200": { $ref: "#/components/responses/Budget" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [budget]
+      summary: Utworzenie lub zastąpienie budżetu (suma procentów najwyżej 100)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [income, allocations]
+              properties:
+                income: { type: number, minimum: 0, example: 2000 }
+                allocations:
+                  type: array
+                  items:
+                    type: object
+                    required: [category_id, percent]
+                    properties:
+                      category_id: { type: integer }
+                      percent: { type: number, example: 45 }
+      responses:
+        "200": { $ref: "#/components/responses/Budget" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [budget]
+      summary: Usunięcie budżetu (wydatki zostają)
+      responses:
+        "204": { description: Usunięto }
+  /expenses:
+    get:
+      tags: [expenses]
+      summary: Lista wydatków z filtrami i paginacją
+      parameters:
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, default: 20, maximum: 100 } }
+        - { name: category_id, in: query, schema: { type: integer } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: q, in: query, description: Szukany fragment opisu, schema: { type: string } }
+      responses:
+        "200":
+          description: Strona wyników
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Expense" } }
+                  total: { type: integer }
+                  page: { type: integer }
+                  per_page: { type: integer }
+    post:
+      tags: [expenses]
+      summary: Nowy wydatek
+      requestBody: { $ref: "#/components/requestBodies/Expense" }
+      responses:
+        "201": { $ref: "#/components/responses/Expense" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /expenses/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    get:
+      tags: [expenses]
+      summary: Pojedynczy wydatek
+      responses:
+        "200": { $ref: "#/components/responses/Expense" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [expenses]
+      summary: Zmiana wybranych pól
+      requestBody: { $ref: "#/components/requestBodies/Expense" }
+      responses:
+        "200": { $ref: "#/components/responses/Expense" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [expenses]
+      summary: Usunięcie wydatku
+      responses:
+        "204": { description: Usunięto }
+  /analytics/summary:
+    get:
+      tags: [analytics]
+      summary: Analiza przedziału dat (najwyżej 2 lata)
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: Sumy, kategorie ze statusem i wydatki dzienne
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Summary" }
+        "422": { $ref: "#/components/responses/Error" }
+  /analytics/forecast:
+    get:
+      tags: [analytics]
+      summary: Prognoza na koniec miesiąca
+      parameters:
+        - { name: month, in: query, description: Domyślnie bieżący, schema: { type: string } }
+      responses:
+        "200":
+          description: Prognoza łącznie i dla kategorii
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Forecast" }
+  /tips:
+    get:
+      tags: [tips]
+      summary: Alerty bieżącego miesiąca i ogólne porady
+      responses:
+        "200":
+          description: Wskazówki
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Tips" }
+  /chat/messages:
+    get:
+      tags: [chatbot]
+      summary: Historia rozmowy (100 ostatnich wiadomości)
+      responses:
+        "200": { $ref: "#/components/responses/Messages" }
+    post:
+      tags: [chatbot]
+      summary: Pytanie do chatbota; zwraca zapisane pytanie i odpowiedź
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message: { type: string, maxLength: 1000 }
+      responses:
+        "201": { $ref: "#/components/responses/Messages" }
+        "429": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [chatbot]
+      summary: Usunięcie rozmowy
+      responses:
+        "204": { description: Usunięto }
+
+components:
+  securitySchemes:
+    cookieAuth: { type: apiKey, in: cookie, name: access_token_cookie }
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: integer } }
+  requestBodies:
+    Login:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [email, password]
+            properties:
+              email: { type: string, format: email }
+              password: { type: string }
+    Register:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [email, password, display_name]
+            properties:
+              email: { type: string, format: email }
+              password: { type: string, minLength: 8, description: Najwyżej 72 bajty }
+              display_name: { type: string, maxLength: 60 }
+    Category:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [name]
+            properties:
+              name: { type: string, maxLength: 40 }
+    Expense:
+      required: true
+      description: Przy POST wymagane są category_id, amount i spent_on, przy PATCH żadne pole.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              category_id: { type: integer }
+              amount: { type: number, example: 12.5 }
+              spent_on: { type: string, format: date }
+              description: { type: string, maxLength: 200 }
+  responses:
+    Error:
+      description: Błąd
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code: { type: string, example: validation_error }
+                  message: { type: string, description: Komunikat po polsku dla użytkownika }
+                  fields: { type: object, additionalProperties: { type: string } }
+    User:
+      description: Użytkownik
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/User" }
+    Category:
+      description: Kategoria
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Category" }
+    Budget:
+      description: Budżet
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Budget" }
+    Expense:
+      description: Wydatek
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Expense" }
+    Messages:
+      description: Wiadomości
+      content:
+        application/json:
+          schema: { type: array, items: { $ref: "#/components/schemas/ChatMessage" } }
+  schemas:
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        email: { type: string }
+        display_name: { type: string }
+    Category:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+    Budget:
+      type: object
+      properties:
+        month: { type: string, example: 2026-12 }
+        income: { type: number }
+        allocated_percent: { type: number }
+        allocations:
+          type: array
+          items:
+            type: object
+            properties:
+              category_id: { type: integer }
+              name: { type: string }
+              percent: { type: number }
+    Expense:
+      type: object
+      properties:
+        id: { type: integer }
+        category_id: { type: integer }
+        category_name: { type: string }
+        amount: { type: number }
+        spent_on: { type: string, format: date }
+        description: { type: string }
+    Status:
+      type: string
+      enum: [ok, warning, exceeded, unplanned]
+      description: "< 70% limitu, 70–100%, > 100%, brak limitu"
+    Summary:
+      type: object
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        income: { type: number, nullable: true }
+        spent: { type: number }
+        remaining: { type: number, nullable: true }
+        status: { $ref: "#/components/schemas/Status" }
+        categories:
+          type: array
+          items:
+            type: object
+            properties:
+              category_id: { type: integer }
+              name: { type: string }
+              limit: { type: number, nullable: true }
+              spent: { type: number }
+              usage_percent: { type: number, nullable: true }
+              status: { $ref: "#/components/schemas/Status" }
+        daily:
+          type: array
+          items:
+            type: object
+            properties:
+              date: { type: string, format: date }
+              spent: { type: number }
+              cumulative: { type: number }
+    Forecast:
+      type: object
+      properties:
+        month: { type: string }
+        days_left: { type: integer, description: Łącznie z dniem dzisiejszym }
+        income: { type: number, nullable: true }
+        spent: { type: number }
+        forecast: { type: number }
+        categories:
+          type: array
+          items:
+            type: object
+            properties:
+              category_id: { type: integer }
+              name: { type: string }
+              limit: { type: number, nullable: true }
+              spent: { type: number }
+              forecast: { type: number }
+    Tip:
+      type: object
+      properties:
+        title: { type: string }
+        body: { type: string }
+    Tips:
+      type: object
+      properties:
+        month: { type: string }
+        alerts:
+          type: array
+          items:
+            type: object
+            properties:
+              category_id: { type: integer, nullable: true, description: "null = cały budżet" }
+              name: { type: string }
+              severity: { type: string, enum: [exceeded, at_risk] }
+              limit: { type: number }
+              spent: { type: number }
+              forecast: { type: number }
+              over: { type: number }
+              action: { type: string }
+              tips: { type: array, items: { $ref: "#/components/schemas/Tip" } }
+        general: { type: array, items: { $ref: "#/components/schemas/Tip" } }
+    ChatMessage:
+      type: object
+      properties:
+        id: { type: integer }
+        role: { type: string, enum: [user, assistant] }
+        content: { type: string }

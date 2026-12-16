@@ -1,0 +1,55 @@
+# Cały stos: docker compose up --build
+# Hasło bazy jest lokalne (port wystawiony tylko na 127.0.0.1). Na serwerze ustaw DB_PASSWORD.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: budzet
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-budzet}
+      POSTGRES_DB: budzet
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U budzet -d budzet"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://budzet:${DB_PASSWORD:-budzet}@db:5432/budzet
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/api/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    environment:
+      POWERBI_EMBED_URL: ${POWERBI_EMBED_URL:-}
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+volumes:
+  db-data:
